@@ -98,6 +98,16 @@ cortar_cena() {
     -color_range tv -c:v libx264 -preset veryfast -crf 19 -pix_fmt yuv420p "$4" -loglevel error 2> cena_erro.txt \
     || { echo "::warning::$(tr '\n' ' ' < cena_erro.txt | head -c 300)"; return 1; }
 }
+# 02/01/2027: foto (NASA) vira cena de 8 s com aproximacao lenta
+foto_em_cena() {
+  local tipo z
+  tipo=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$1" 2>/dev/null | head -1 || true)
+  case "$tipo" in mjpeg|png) ;; *) return 0 ;; esac
+  if [ $(( $2 % 2 )) -eq 0 ]; then z='1+0.10*on/240'; else z='1.10-0.10*on/240'; fi
+  mv "$1" "$1.foto"
+  ffmpeg -y -i "$1.foto" -vf "scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,zoompan=z='$z':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=240:s=1080x1920:fps=30,format=yuv420p" \
+    -frames:v 240 -an -c:v libx264 -preset veryfast -crf 17 -f mp4 "$1" -loglevel error || return 1
+}
 fazer_shorts_proprios() {
   cat > short_legenda.py << 'PYEOF'
 import difflib, json, os, re, sys
@@ -173,7 +183,7 @@ PYEOF
     local bons=0
     for ((i=0; i<qtd; i++)); do
       url=$(jq -r ".client_payload.shorts[$((s-1))].videoUrls[$i]" "$EVENTO")
-      if curl -sL --fail --retry 4 --retry-all-errors --max-time 180 -A "Mozilla/5.0" -o "clipe_${s}_$bons.mp4" "$url" \
+      if curl -sL --fail --retry 4 --retry-all-errors --max-time 180 -A "Mozilla/5.0" -o "clipe_${s}_$bons.mp4" "$url" && foto_em_cena "clipe_${s}_$bons.mp4" "$i" \
         && dc=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "clipe_${s}_$bons.mp4") && [ -n "$dc" ] && [ "$dc" != "N/A" ]; then
         bons=$((bons+1))
       else
